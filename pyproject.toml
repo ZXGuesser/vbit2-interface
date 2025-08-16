@@ -1,0 +1,14 @@
+[project]
+name = "vbit2interface"
+version = "1.0.0"
+
+authors = [
+    {name = "Alistair Cree", email = "alistair@zxnet.co.uk"},
+]
+description = "Python module for using VBIT2 TCP interface"
+readme = "README.md"
+requires-python = ">=3"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
