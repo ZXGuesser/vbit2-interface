@@ -10,6 +10,7 @@ class __Command__(Enum):
     SETCHAN     = b'\x00'
     DCRAW       = b'\x01\x00'
     DCFORMATA   = b'\x01\x01'
+    DCFORMATB   = b'\x01\x02'
     CONFRAFLAG  = b'\x02\x00'
     CONFRBYTES  = b'\x02\x01'
     CONFSTATUS  = b'\x02\x02'
@@ -56,7 +57,7 @@ class Client:
     :param host: Hostname of server.
     :param port: Port number of server.
     '''
-    __APIVER = (1,0,0) # what API version this module implements
+    __APIVER = (1,1,0) # what API version this module implements
     
     def __init__(self, host, port):
         self.__host = host
@@ -247,6 +248,57 @@ class Client:
                 else:
                     raise RuntimeError('Server returned unexpected error')
             return res[1] # number of bytes transmitted
+        else:
+            raise ConnectionError
+    
+    def datacastFormatB(self, AN, AI, data, retries=None):
+        '''Inject 490 byte Format B data broadcast bundle into buffer.
+        
+        Automatically retries command if server reports buffer is full.
+        
+        :param data: bytes or bytearray containing payload.
+        :param AN: Databroadcast Application Number.
+        :param AI: Databroadcast Application Identifier.
+        :param retries: optionally override the number of attempts.
+        
+        :raise ConnectionError: No connection to server.
+        :raise ResourceBusyError: Data broadcast buffer is full.
+        :raise RuntimeError: Server returned an unexpected error or invalid channel.
+        :raise TypeError: Invalid data type.
+        :raise ValueError: Invalid AN or AI argument, or data bundle incorrect length.
+        :raise VersionError: Server version is too old for this command.
+        '''
+        if not self.__sock is None:
+            if self.__version < (1, 1, 0):
+                raise VersionError('Command not supported by this server')
+            if AN < 0 or AN > 3:
+                raise ValueError('AN must be in the range 0-3')
+            if AI < 0 or AI > 15:
+                raise ValueError('AI must be in the range 0-15')
+            if not isinstance(data, (bytes, bytearray)):
+                raise TypeError('Must be bytes or bytearray')
+            if len(data) != 490:
+                 raise ValueError('Must be exactly 490 bytes')
+            if self.__chan is None or self.__chan == 0:
+                raise RuntimeError('Invalid channel')
+            
+            if retries is None:
+                retries = self.DEFAULT_RETRIES
+            while True:
+                res = self.__send(__Command__.DCFORMATB + bytes([AN | (AI << 2)]) + data[0:245]) # send first half of data bundle
+                if res[0] == __Error__.CMDOK:
+                    res = self.__send(__Command__.DCFORMATB + bytes([AN | (AI << 2) | 0x80]) + data[245:490]) # second half of bundle
+                    if res[0] != __Error__.CMDOK:
+                        raise RuntimeError('Server returned unexpected error')
+                    break
+                elif res[0] == __Error__.CMDBUSY:
+                    if retries == 0:
+                        raise ResourceBusyError('Datacast buffer is full')
+                        break
+                    time.sleep(0.04) # delay one frame period
+                    retries = retries-1
+                else:
+                    raise RuntimeError('Server returned unexpected error')
         else:
             raise ConnectionError
     
