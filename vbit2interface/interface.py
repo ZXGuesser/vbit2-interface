@@ -635,11 +635,12 @@ class Client:
         else:
             raise ConnectionError
     
-    def openPage(self, number, oneShot=False, retries=None, interval=None):
+    def openPage(self, number, oneShot=None, hold=None, retries=None, interval=None):
         '''Open/create page in teletext service.
         
         :param number: hexadecimal page number.
-        :param oneShot: flag to set page to one shot transmission.
+        :param oneShot: optional flag to set page to one shot transmission.
+        :param hold: optional flag to set hold carousel cycling.
         :param retries: optionally override the number of attempts.
         :param interval: optionally override retry interval.
         
@@ -647,6 +648,7 @@ class Client:
         :raise ResourceBusyError: Page is currently locked.
         :raise RuntimeError: Server returned an unexpected error, or invalid channel.
         :raise TypeError: Invalid oneShot flag.
+        :raise TypeError: Invalid hold flag.
         :raise ValueError: Invalid page number.
         :raise VersionError: Server version is too old for this command.
         '''
@@ -657,19 +659,35 @@ class Client:
                 raise RuntimeError('Invalid channel')
             if number < 0x100 or number > 0x8FF or number & 0xFF == 0xFF:
                 raise ValueError('Invalid page number')
-            if type(oneShot) is not bool:
-                raise TypeError('oneShot flag must be boolean')
             self.__page = None # sending this command close any open page
             self.__subpage = None # which clears any subpage
             
-            flags = oneShot is True
+            if oneShot is not None or hold is not None:
+                if oneShot is None:
+                    oneShot = False
+                if hold is None:
+                    hold = False
+                else:
+                    if self.__version < (1, 2, 0):
+                        msg = 'hold flag not supported by this server'
+                        warnings.warn(msg)
+                if type(oneShot) is not bool:
+                    raise TypeError('oneShot flag must be boolean')
+                if type(hold) is not bool:
+                    raise TypeError('hold flag must be boolean')
+                flags = oneShot | (hold << 1)
+            else:
+                flags = None
             
             if retries is None or retries < 0:
                 retries = self.DEFAULT_RETRIES
             if interval is None or interval < 1:
                 interval = self.DEFAULT_INTERVAL
             while True:
-                res = self.__send(__Command__.PAGEOPEN + bytes([number >> 8, number & 0xff, flags]))
+                if flags is None:
+                    res = self.__send(__Command__.PAGEOPEN + bytes([number >> 8, number & 0xff]))
+                else:
+                    res = self.__send(__Command__.PAGEOPEN + bytes([number >> 8, number & 0xff, flags]))
                 if res[0] == __Error__.CMDOK:
                     break
                 elif res[0] == __Error__.CMDBUSY:
@@ -684,16 +702,18 @@ class Client:
         else:
             raise ConnectionError
     
-    def setSubPage(self, subcode):
+    def setSubPage(self, subcode, cueFlag=None):
         '''Select/create sub-page in open page.
         
         :return: Number of sub pages in page.
         
         :param subcode: hexadecimal sub-code number.
+        :param cueFlag: optional flag to set this subpage next in carousel cycle.
         
         :raise ConnectionError: No connection to server.
         :raise RuntimeError: Server returned an unexpected error, invalid channel, or no page open.
         :raise ValueError: Invalid subcode.
+        :raise TypeError: Invalid cueFlag.
         :raise VersionError: Server version is too old for this command.
         '''
         if not self.__sock is None:
@@ -705,8 +725,18 @@ class Client:
                 raise RuntimeError('No page open')
             if subcode < 0 or subcode > 0x3F7E or subcode & 0xC080:
                 raise ValueError('Invalid subcode')
-            res = self.__send(__Command__.PAGESETSUB + bytes([subcode >> 8, subcode & 0xff]))
+            if cueFlag is not None:
+                if type(cueFlag) is not bool:
+                    raise TypeError('cueFlag must be boolean')
+                if self.__version < (1, 2, 0):
+                    raise TypeError('cueFlag not supported by this server')
+                res = self.__send(__Command__.PAGESETSUB + bytes([subcode >> 8, subcode & 0xff, cueFlag]))
+            else:
+                res = self.__send(__Command__.PAGESETSUB + bytes([subcode >> 8, subcode & 0xff]))
             self.__subpage = None # sending this command deselected any subpage
+            if res[0] == __Error__.CMDNOENT:
+                msg = 'Subpage {0:04X} not found in service'.format(subcode)
+                raise RuntimeError(msg)
             if res[0] != __Error__.CMDOK:
                 raise RuntimeError('Server returned unexpected error')
             self.__subpage = subcode # the subpage has been selected
