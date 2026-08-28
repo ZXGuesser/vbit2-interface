@@ -635,7 +635,7 @@ class Client:
         else:
             raise ConnectionError
     
-    def openPage(self, number, oneShot=None, hold=None, retries=None, interval=None):
+    def openPage(self, number, oneShot=None, hold=None, flushSubpages=None, retries=None, interval=None):
         '''Open/create page in teletext service.
         
         :param number: hexadecimal page number.
@@ -662,7 +662,7 @@ class Client:
             self.__page = None # sending this command close any open page
             self.__subpage = None # which clears any subpage
             
-            if oneShot is not None or hold is not None:
+            if oneShot is not None or hold is not None or flushSubpages is not None:
                 if oneShot is None:
                     oneShot = False
                 if hold is None:
@@ -671,11 +671,19 @@ class Client:
                     if self.__version < (1, 2, 0):
                         msg = 'hold flag not supported by this server'
                         warnings.warn(msg)
+                if flushSubpages is None:
+                    flushSubpages = False
+                else:
+                    if self.__version < (1, 2, 0):
+                        msg = 'flushSubpages flag not supported by this server'
+                        warnings.warn(msg)
                 if type(oneShot) is not bool:
                     raise TypeError('oneShot flag must be boolean')
                 if type(hold) is not bool:
                     raise TypeError('hold flag must be boolean')
-                flags = oneShot | (hold << 1)
+                if type(flushSubpages) is not bool:
+                    raise TypeError('flushSubpages flag must be boolean')
+                flags = oneShot | (hold << 1) | (flushSubpages << 7)
             else:
                 flags = None
             
